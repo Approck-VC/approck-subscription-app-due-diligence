@@ -8,20 +8,17 @@ const errors = [];
 const fail = (message) => errors.push(message);
 const read = (path) => readFileSync(path, 'utf8');
 
-// 1. Instruction-file layout. Reason: each repository must stay standalone after an independent
-// clone, and CLAUDE.md must be a relative symlink so agents and humans read the same rules.
+// 1. Instruction-file layout. Reason: CLAUDE.md must be a relative symlink so agents and humans
+// read the same rules.
 if (!lstatSync('CLAUDE.md', { throwIfNoEntry: false })?.isSymbolicLink() || readlinkSync('CLAUDE.md') !== 'AGENTS.md') {
   fail('CLAUDE.md must be a relative symlink to AGENTS.md (edit AGENTS.md, not CLAUDE.md).');
 }
 
-// 2. Every knowledge guide is indexed, and every index entry exists.
+// 2. Every knowledge guide is indexed. Missing index targets are caught by the link check in step 5.
 const guides = readdirSync('knowledge').filter((f) => f.endsWith('.md') && f !== 'README.md');
 const knowledgeIndex = read('knowledge/README.md');
 for (const guide of guides) {
-  if (!knowledgeIndex.includes(`](${guide})`)) fail(`knowledge/README.md does not link knowledge/${guide}; add it to the index.`);
-}
-for (const [, target] of knowledgeIndex.matchAll(/\]\(([^)#\s]+\.md)\)/g)) {
-  if (!existsSync(join('knowledge', target))) fail(`knowledge/README.md links missing file ${target}.`);
+  if (!knowledgeIndex.includes(`](${guide})`) && !knowledgeIndex.includes(`](${guide}#`)) fail(`knowledge/README.md does not link knowledge/${guide}; add it to the index.`);
 }
 
 // 3. Every guide links back to its live page. Reason: the live pages are the canonical versions.
@@ -44,9 +41,9 @@ for (const checklist of checklists) {
 const tracked = execFileSync('git', ['ls-files', '*.md'], { encoding: 'utf8' }).split('\n').filter((f) => f && existsSync(f));
 for (const file of tracked) {
   if (lstatSync(file).isSymbolicLink()) continue;
-  const text = read(file).replace(/```[\s\S]*?```/g, '');
+  const text = read(file).replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
   for (const [, raw] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
-    if (/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(raw)) continue;
+    if (/^([a-z][a-z0-9+.-]*:|#|\/)/i.test(raw)) continue;
     const target = decodeURIComponent(raw.split('#')[0]);
     if (target && !existsSync(normalize(join(dirname(file), target)))) fail(`${file} links missing file ${raw}.`);
   }

@@ -4,8 +4,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, readlinkSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-const errors = [];
-const fail = (message) => errors.push(message);
+function fail(message) {
+  console.error(`FAIL: ${message}`);
+  process.exitCode = 1;
+}
+
 const documents = new Map();
 function read(path) {
   if (!documents.has(path)) documents.set(path, readFileSync(path, 'utf8'));
@@ -20,13 +23,15 @@ if (!lstatSync('CLAUDE.md', { throwIfNoEntry: false })?.isSymbolicLink() || read
 
 // Every guide is indexed and links to the canonical version of its live page.
 const guides = readdirSync('knowledge').filter((f) => f.endsWith('.md') && f !== 'README.md');
-const knowledgeIndex = read('knowledge/README.md');
+const index = read('knowledge/README.md');
+const indexed = new Set(index.match(/(?<=\]\()[^#)\n]+(?=[)#])/g));
 for (const guide of guides) {
-  if (!knowledgeIndex.includes(`](${guide})`) && !knowledgeIndex.includes(`](${guide}#`)) fail(`knowledge/README.md does not link knowledge/${guide}; add it to the index.`);
-  const url = `https://approck.com/knowledge/${guide.replace(/\.md$/, '')}`;
-  if (!new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(read(`knowledge/${guide}`))) {
-    fail(`knowledge/${guide} must contain its canonical link ${url}.`);
-  }
+  if (!indexed.has(guide) && !index.includes(`](${guide})`) && !index.includes(`](${guide}#`)) fail(`knowledge/README.md does not link knowledge/${guide}; add it to the index.`);
+  const url = `https://approck.com/knowledge/${guide.slice(0, -3)}`;
+  const text = read(`knowledge/${guide}`);
+  let pos = text.indexOf(url);
+  while (pos >= 0 && /[\w-]/.test(text.charAt(pos + url.length))) pos = text.indexOf(url, pos + url.length);
+  if (pos < 0) fail(`knowledge/${guide} must contain its canonical link ${url}.`);
 }
 
 // Root checklists are linked from README.md.
@@ -58,8 +63,4 @@ for (const heading of ['## Method 1: Account Purchase (Preferred)', '## Method 2
   }
 }
 
-if (errors.length) {
-  console.error(errors.map((e) => `FAIL: ${e}`).join('\n'));
-  process.exit(1);
-}
-console.log('check-docs: ok');
+if (!process.exitCode) console.log('check-docs: ok');

@@ -2,7 +2,7 @@
 // Run: node scripts/check-docs.mjs
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, readlinkSync, readdirSync } from 'node:fs';
-import { dirname, join, normalize } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const errors = [];
 const fail = (message) => errors.push(message);
@@ -38,14 +38,14 @@ for (const checklist of checklists) {
 }
 
 // Relative Markdown links in tracked files resolve to existing files.
-const tracked = execFileSync('git', ['ls-files', '*.md'], { encoding: 'utf8' }).split('\n').filter((f) => f && existsSync(f));
-for (const file of tracked) {
-  if (lstatSync(file).isSymbolicLink()) continue;
+const tracked = execFileSync('git', ['ls-files', '-z', '*.md'], { encoding: 'utf8' });
+for (const file of tracked.split('\0')) {
+  if (!file || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
   const text = read(file).replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
   for (const [, raw] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
     if (/^([a-z][a-z0-9+.-]*:|#|\/)/i.test(raw)) continue;
-    const target = decodeURIComponent(raw.split('#')[0]);
-    if (target && !existsSync(normalize(join(dirname(file), target)))) fail(`${file} links missing file ${raw}.`);
+    const target = join(dirname(file), decodeURIComponent(raw.split('#')[0]));
+    if (!documents.has(target) && !existsSync(target)) fail(`${file} links missing file ${raw}.`);
   }
 }
 
